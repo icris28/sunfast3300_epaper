@@ -15,4 +15,4 @@ ais-race = "ais_race.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ais_race = ["display.html"]
+ais_race = ["display.html", "Terminus-Bold.woff2"]

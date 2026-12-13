@@ -4,104 +4,323 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sun Fast 3300 · E1001 virtuel</title>
 <style>
-  body { margin: 0; background: #d8d8d4; color: #111; font: 15px Arial, sans-serif; }
+  @font-face { font-family: Terminus; src: url('/Terminus-Bold.woff2') format('woff2'); font-weight: 700; font-display: block; }
+  body { margin: 0; background: #d8d8d4; color: #000; font: 17px Arial, sans-serif; }
   main { max-width: 820px; margin: 24px auto; padding: 0 10px; }
   h1 { font-size: 19px; margin: 0 0 12px; }
   canvas { display: block; width: 800px; height: 480px; max-width: 100%;
-    background: #fafaf6; box-shadow: 0 6px 25px #777; image-rendering: auto; }
+    background: #fff; box-shadow: 0 6px 25px #777; image-rendering: auto; }
   p { line-height: 1.4; }
+  section { margin-top: 20px; background: #f5f5f1; padding: 16px; border: 1px solid #aaa; }
+  h2 { font-size: 21px; margin: 0 0 10px; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  select { font: inherit; min-height: 44px; border: 2px solid #111; background: white; }
+  .crew-row { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+  .crew-row label { min-width: 80px; }
+  input { font: inherit; width: 150px; min-height: 38px; padding: 5px 8px; border: 2px solid #111; }
+  input[type="datetime-local"] { width: 225px; }
+  button { font: inherit; min-height: 44px; border: 2px solid #111; background: white; color: #000; padding: 7px 12px; cursor: pointer; }
+  button:hover, button:focus-visible { background: #ddd; }
+  button:disabled { color: #777; border-color: #aaa; cursor: default; }
+  ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 8px 0 14px; }
+  li { display: inline-flex; gap: 6px; align-items: center; }
+  .hint { color: #222; font-size: 16px; }
+  .status { min-height: 1.2em; margin: 8px 0 0; }
+  .error { color: #9a1515; }
 </style>
 <main>
   <h1>Sun Fast 3300 · reTerminal E1001 virtuel</h1>
   <canvas id="screen" width="800" height="480" aria-label="Afficheur AIS 800 par 480 pixels"></canvas>
-  <p>Flèches gauche/droite : vues · Entrée ou espace : cible suivante · Cliquer les trois boutons en bas de l'écran.</p>
+  <p>Flèches gauche/droite : Liste, Graphiques et Détail · Entrée ou espace : cible suivante.</p>
+  <section aria-labelledby="watch-title">
+    <h2 id="watch-title">MMSI à surveiller</h2>
+    <p class="hint">Seuls ces MMSI sont suivis sur l'afficheur. La liste est enregistrée pour les prochains démarrages.</p>
+    <form id="watch-form">
+      <label for="mmsi-input">Numéro MMSI</label>
+      <input id="mmsi-input" inputmode="numeric" pattern="[0-9]{9}" maxlength="9" placeholder="9 chiffres" required>
+      <button type="submit">Ajouter</button>
+    </form>
+    <p id="watch-status" class="status" role="status" aria-live="polite"></p>
+    <strong>Surveillés</strong>
+    <ul id="watched-list"></ul>
+    <strong>Détectés dans le simulateur</strong>
+    <ul id="detected-list"></ul>
+  </section>
+  <section aria-labelledby="crew-title">
+    <h2 id="crew-title">Équipage et vacations Iridium</h2>
+    <p class="hint">Renseignez les cinq équipiers et les heures Iridium. La frise de 176 pixels montre leurs créneaux Actif, Standby et Repos quand ils sont saisis ci-dessous.</p>
+    <form id="crew-form" style="display:block">
+      <div id="crew-rows"></div>
+      <p class="hint">Heures locales des vacations Iridium (exemple du planning : 06:35 et 18:35). La prochaine vacation et son compte à rebours restent visibles ; un cadre signale l'heure d'envoi.</p>
+      <label for="iridium-morning">Matin</label>
+      <input id="iridium-morning" type="time" value="06:35">
+      <label for="iridium-evening">Soir</label>
+      <input id="iridium-evening" type="time" value="18:35">
+      <button type="submit">Enregistrer</button>
+    </form>
+    <p id="crew-status" class="status" role="status" aria-live="polite"></p>
+    <h2>Créneaux du planning</h2>
+    <p class="hint">Saisir les créneaux datés de chaque équipier. Ils apparaissent dans la frise des 4 prochaines heures ; aucune barre n'est inventée quand le planning est vide. Les changements sont enregistrés sur ce PC.</p>
+    <form id="slot-form">
+      <label for="slot-member">Équipier</label><select id="slot-member" required></select>
+      <label for="slot-status">État</label><select id="slot-status"><option value="active">Actif</option><option value="standby">Standby</option><option value="off">Repos</option></select>
+      <label for="slot-start">Début</label><input id="slot-start" type="datetime-local" required>
+      <label for="slot-end">Fin</label><input id="slot-end" type="datetime-local" required>
+      <button type="submit">Ajouter le créneau</button>
+    </form>
+    <p><button id="load-demo" type="button">Actualiser le faux planning</button> <button id="clear-demo" type="button">Effacer le planning de démonstration</button></p>
+    <ul id="slot-list"></ul>
+  </section>
 </main>
 <script>
 "use strict";
 const canvas = document.getElementById("screen"), c = canvas.getContext("2d");
-const pages = ["CARTE", "TABLEAU", "GRAPHIQUES", "DETAIL"];
+const pages = ["LISTE", "GRAPHIQUES", "DETAIL"];
 let page = 0, selected = 0, data = null, selectedMmsi = null;
-const ink = "#111", pale = "#fafaf6", muted = "#777";
+let watched = [], detected = [], scheduleSlots = [], scheduleDemo = false;
+const iridiumAckKey="ais-iridium-ack";
+let lastAcknowledgedDue=Number(localStorage.getItem(iridiumAckKey));
+if (!localStorage.getItem(iridiumAckKey)) {
+  lastAcknowledgedDue=Date.now()-3600000;
+  localStorage.setItem(iridiumAckKey,String(lastAcknowledgedDue));
+}
+const watchForm = document.getElementById("watch-form");
+const watchInput = document.getElementById("mmsi-input");
+const watchStatus = document.getElementById("watch-status");
+const watchedList = document.getElementById("watched-list");
+const detectedList = document.getElementById("detected-list");
+const ink = "#000", pale = "#fff", muted = "#555";
 function line(x1,y1,x2,y2,width=1,color=ink,dash=[]) {
   c.beginPath(); c.lineWidth=width; c.strokeStyle=color; c.setLineDash(dash);
   c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke(); c.setLineDash([]);
 }
-function text(x,y,value,size=15,bold=false,align="left",color=ink) {
-  c.font = (bold ? "bold " : "") + size + "px Consolas, monospace";
+function text(x,y,value,size=17,bold=false,align="left",color=ink) {
+  c.font = "bold " + size + "px Terminus, Consolas, monospace";
   c.textAlign=align; c.textBaseline="top"; c.fillStyle=color; c.fillText(value,x,y);
 }
 function circle(x,y,r,filled=false) {
   c.beginPath(); c.arc(x,y,r,0,2*Math.PI);
-  c.fillStyle=filled?ink:pale; c.strokeStyle=ink; c.lineWidth=2;
+  c.fillStyle=filled?ink:pale; c.strokeStyle=ink; c.lineWidth=3;
   c.fill(); c.stroke();
 }
-function frame() {
-  c.fillStyle=pale; c.fillRect(0,0,800,480);
-  text(18,13,"AIS RACE  /  SUN FAST 3300",20,true);
-  text(782,17,pages[page],17,true,"right");
-  line(18,49,782,49,2); line(18,430,782,430,2);
-  text(52,446,"<  PAGE",15,true);
-  text(400,446,"O  CIBLE",15,true,"center");
-  text(748,446,"PAGE  >",15,true,"right");
-  line(265,438,265,471); line(535,438,535,471);
+function countdown(iso,now) {
+  const totalMinutes=Math.max(0,Math.ceil((Date.parse(iso)-now.getTime())/60000));
+  const hours=Math.floor(totalMinutes/60), minutes=totalMinutes%60;
+  return String(hours).padStart(2,"0")+"h"+String(minutes).padStart(2,"0");
 }
-function target() { return data?.targets?.[selected]; }
-function map() {
-  const cx=335,cy=242,scale=125,own=data.own;
-  for (const nm of [.5,1,1.5]) {
-    c.beginPath(); c.arc(cx,cy,nm*scale,0,2*Math.PI);
-    c.strokeStyle="#bbb"; c.setLineDash([3,5]); c.stroke(); c.setLineDash([]);
-    text(cx+nm*scale+3,cy,String(nm),10,false,"left",muted);
+function pendingIridium(now) {
+  const times=data?.crew?.iridium_times || [];
+  let latest=null;
+  for (const time of times) {
+    const [hour,minute]=time.split(":").map(Number);
+    const due=new Date(now); due.setHours(hour,minute,0,0);
+    if (due>now) due.setDate(due.getDate()-1);
+    if (!latest || due>latest.due) latest={due,time};
   }
-  line(cx,68,cx,417,1,"#bbb",[2,6]); line(45,cy,618,cy,1,"#bbb",[2,6]);
-  c.fillStyle=ink; c.beginPath(); c.moveTo(cx,cy-12); c.lineTo(cx-10,cy+10);
-  c.lineTo(cx+10,cy+10); c.fill(); text(cx+13,cy+10,"NOUS",12,true);
-  data.targets.forEach((t,i)=>{
-    const north=(t.lat-own.lat)*Math.PI/180*3440.065;
-    const east=(t.lon-own.lon)*Math.PI/180*3440.065*Math.cos((t.lat+own.lat)*Math.PI/360);
-    const x=Math.max(55,Math.min(605,cx+east*scale)), y=Math.max(80,Math.min(405,cy-north*scale));
-    circle(x,y,6,i===selected); text(x+10,y-13,t.name,12,i===selected);
+  return latest && latest.due.getTime()>lastAcknowledgedDue ? latest : null;
+}
+function iridiumReminder(now) {
+  if (pendingIridium(now)) return "IRIDIUM À ACQUITTER";
+  const times=data?.crew?.iridium_times || [];
+  let next=null;
+  for (const time of times) {
+    const [hour,minute]=time.split(":").map(Number);
+    const due=new Date(now); due.setHours(hour,minute,0,0);
+    if (due<=now) due.setDate(due.getDate()+1);
+    if (!next || due<next.due) next={due,time};
+  }
+  if (!next) return "";
+  const minutes=Math.ceil((next.due-now)/60000);
+  return "IRIDIUM "+next.time+" · DANS "+String(Math.floor(minutes/60)).padStart(2,"0")+"h"+String(minutes%60).padStart(2,"0");
+}
+function shortTime(iso) {
+  const date=new Date(iso);
+  return date.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"})+" "+
+    date.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+}
+function duration(minutes) {
+  if (minutes<=0) return "0'";
+  if (minutes<60) return minutes+"'";
+  return Math.floor(minutes/60)+"h"+String(minutes%60).padStart(2,"0");
+}
+function roundedRect(x,y,w,h,r,fill,strokeWidth=0) {
+  if (w<=0) return;
+  c.beginPath(); c.roundRect(x,y,w,h,Math.min(r,w/2,h/2));
+  if (fill) {c.fillStyle=fill;c.fill();}
+  if (strokeWidth) {c.strokeStyle=ink;c.lineWidth=strokeWidth;c.stroke();}
+}
+function bandText(x,y,value,size=14,align="left",color=ink,condensed=false) {
+  c.font="bold "+size+"px Terminus, Consolas, monospace";
+  c.textAlign=align;c.textBaseline="top";c.fillStyle=color;c.fillText(value,x,y);
+}
+function crewBand(now) {
+  const top=304, left=100, scale=700/270;
+  c.fillStyle=pale;c.fillRect(0,top,800,176);
+  const step=(data?.crew?.rotation_minutes||5)*60000;
+  const anchor=new Date(Math.floor(now.getTime()/step)*step);
+  const start=anchor.getTime()-30*60000, end=anchor.getTime()+240*60000;
+  bandText(4,305,"QUARTS",20);
+  for (let tick=Math.ceil(start/1800000)*1800000;tick<=end;tick+=1800000) {
+    const x=left+(tick-start)/60000*scale, whole=new Date(tick).getMinutes()===0;
+    line(x,top+24-(whole?7:4),x,top+24,1);
+    if (whole) bandText(Math.max(102,Math.min(768,x-15)),top+1,String(new Date(tick).getHours()).padStart(2,"0")+"h",20);
+  }
+  line(0,328,800,328,2);
+  const members=data?.crew?.members||[];
+  const slots=data?.crew?.slots||[];
+  const visibleSlots=slots.filter(s=>Date.parse(s.end)>start&&Date.parse(s.start)<end);
+  for (let i=0;i<5;i++) {
+    const y=330+i*30, member=members[i], ownSlots=slots.filter(s=>s.member===i);
+    if (member) {
+      bandText(4,y,member.name.toLowerCase().startsWith("chri")?"Cri":member.name.slice(0,3),28,"left",ink,true);
+      const future=ownSlots.map(s=>[Date.parse(s.start),Date.parse(s.end)])
+        .flat().filter(t=>t>anchor.getTime()).sort((a,b)=>a-b)[0];
+      const wait=future?duration(Math.ceil((future-anchor.getTime())/60000)):"";
+      bandText(98,y+4,wait,20,"right");
+    }
+    c.save();c.beginPath();c.rect(left,y,700,30);c.clip();
+    for (const slot of ownSlots) {
+      const t0=Date.parse(slot.start), t1=Date.parse(slot.end);
+      if (t1<=start||t0>=end) continue;
+      const x=left+(t0-start)/60000*scale+1.5;
+      const w=(t1-t0)/60000*scale-3;
+      if (slot.status==="active") {
+        roundedRect(x,y+2,w,26,5,ink);
+        const visibleLeft=Math.max(left,x),visibleRight=Math.min(800,x+w);
+        if (visibleRight-visibleLeft>120) {
+          const stamp=d=>new Date(d).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+          bandText((visibleLeft+visibleRight)/2,y+4,stamp(t0)+"-"+stamp(t1),20,"center",pale);
+        }
+      } else {
+        roundedRect(x,y+2,w,26,5,pale,slot.status==="standby"?2:1.5);
+        if (slot.status==="standby") {
+          c.save();c.beginPath();c.roundRect(x+1,y+3,Math.max(0,w-2),24,Math.min(4,w/2));c.clip();
+          for (let hx=x-26;hx<x+w+26;hx+=6) line(hx,y+28,hx+26,y+2,2);
+          c.restore();
+        }
+      }
+    }
+    c.restore();
+    if (i<4) line(0,y+29,800,y+29,1);
+  }
+  for (const time of data?.crew?.iridium_times||[]) {
+    const [hour,minute]=time.split(":").map(Number);
+    for (let day=-1;day<=1;day++) {
+      const due=new Date(anchor);due.setDate(due.getDate()+day);due.setHours(hour,minute,0,0);
+      if (due.getTime()<start||due.getTime()>end) continue;
+      const x=left+(due.getTime()-start)/60000*scale;
+      line(x,330,x,480,2,ink,[3,3]);
+      const wait=Math.ceil((due-anchor)/60000);
+      const label=wait>0?"IR "+duration(wait):"IR";
+      const width=Math.max(28,label.length*7+8);
+      roundedRect(Math.min(800-width,Math.max(100,x-width/2)),top+1,width,17,3,ink);
+      bandText(Math.min(800-width,Math.max(100,x-width/2))+width/2,top+3,label,11,"center",pale);
+    }
+  }
+  if (data?.crew?.demo && visibleSlots.length) {
+    const x=left+55*scale;
+    line(x,330,x,480,2,ink,[3,3]);
+    roundedRect(x-25,top+1,50,17,3,ink);
+    bandText(x,top+3,"IR EX",11,"center",pale);
+  }
+  const nowX=left+30*scale;
+  line(nowX-4,top+19,nowX-4,480,2,pale);
+  line(nowX+4,top+19,nowX+4,480,2,pale);
+  line(nowX,top+19,nowX,480,3);
+  c.beginPath();c.moveTo(nowX-6,top+12);c.lineTo(nowX+6,top+12);c.lineTo(nowX,top+20);c.fillStyle=ink;c.fill();
+  if (!visibleSlots.length) {
+    c.fillStyle=pale;c.fillRect(196,388,598,40);
+    bandText(496,392,slots.length?"AUCUN QUART SUR CETTE PERIODE":"PLANNING A SAISIR",32,"center");
+  }
+}
+
+function shortIridium(now) {
+  if (pendingIridium(now)) return "IR A ACQUITTER";
+  let next=null;
+  for (const time of data?.crew?.iridium_times||[]) {
+    const [hour,minute]=time.split(":").map(Number);
+    const due=new Date(now);due.setHours(hour,minute,0,0);
+    if (due<=now) due.setDate(due.getDate()+1);
+    if (!next||due<next.due) next={due,time};
+  }
+  return next?"IR "+next.time+" · "+countdown(next.due.toISOString(),now):"";
+}
+function frame() {
+  c.fillStyle=pale;c.fillRect(0,0,800,480);
+  const now=new Date();
+  const local=now.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+  const utc=now.toLocaleTimeString("fr-FR",{timeZone:"UTC",hour:"2-digit",minute:"2-digit"});
+  c.fillStyle=ink;c.fillRect(0,0,800,64);
+  text(8,0,"LOC "+local,40,true,"left",pale);
+  text(8,34,"UTC "+utc,32,true,"left",pale);
+  line(242,5,242,58,1,pale);line(580,5,580,58,1,pale);
+  text(260,0,"NOUS  SOG / COG 30'",20,true,"left",pale);
+  text(264,22,data?.own?data.own.sog_avg["1800"].toFixed(1):"--.-",40,true,"left",pale);
+  text(350,39,"kn",20,true,"left",pale);
+  text(408,22,data?.own?(Math.round(data.own.cog_avg["1800"])%360)+"°":"---°",40,true,"left",pale);
+  const call=shortIridium(now).split(" · ");
+  const due=!!pendingIridium(now);
+  text(792,0,due?"IRIDIUM":call[0]||"IR --:--",40,true,"right",pale);
+  text(792,34,due?"A ACQUITTER":call[1]?"DANS "+call[1]:"",32,true,"right",pale);
+  if (data?.weather) data.weather.forEach((item,index)=>{
+    text(8+index*172,65,(item.model==="ECMWF IFS"?"ECMWF":item.model)+" +"+countdown(item.estimated_utc,now),20,true);
   });
-  line(635,65,635,419); const t=target(); if (!t) return;
-  text(653,75,"CIBLE",13,true); text(653,103,t.name,15,true);
-  text(653,145,t.distance_nm.toFixed(2)+" NM",23,true);
-  text(653,185,t.bearing_deg.toFixed(0)+"° REL",16);
-  text(653,225,t.sog_avg["120"].toFixed(1)+" kn",17);
-  text(653,257,"SOG MOY 2 MIN",11);
-  text(653,301,t.cog_avg["120"].toFixed(0)+"°",20);
-  text(653,333,"COG MOY 2 MIN",11);
-  text(653,380,"CPA "+t.cpa_nm.toFixed(2)+" NM",14,true);
+  text(792,65,data?.source_status|| (data?.crew?.demo?"DEMO AIS":"AIS"),20,true,"right");
+  line(0,87,800,87,1);
+  crewBand(now);
+}
+
+function target() { return data?.targets?.[selected]; }
+function relativeArrow(x,y,bearing) {
+  const angle=(bearing-data.own.cog)*Math.PI/180;
+  const dx=Math.sin(angle), dy=-Math.cos(angle);
+  line(x-dx*12,y-dy*12,x+dx*9,y+dy*9,5);
+  c.beginPath();
+  c.moveTo(x+dx*19,y+dy*19);
+  c.lineTo(x+dx*5-dy*8,y+dy*5+dx*8);
+  c.lineTo(x+dx*5+dy*8,y+dy*5-dx*8);
+  c.closePath(); c.fillStyle=ink; c.fill();
+}
+function boatName(name,y) {
+  name=name.toUpperCase();
+  if (name.length<=11) {text(38,y+18,name,32,true);return;}
+  let cut=name.lastIndexOf(" ",11);if(cut<1)cut=11;
+  let second=name.slice(cut).trim();if(second.length>11)second=second.slice(0,10)+".";
+  text(38,y+1,name.slice(0,cut),32,true);text(38,y+33,second,32,true);
 }
 function table() {
-  text(27,65,"CONCURRENT",14,true);
-  [[318,"DIST NM"],[430,"SOG 2'"],[536,"COG 2'"],[646,"GAIN 5'"]]
-    .forEach(([x,s])=>text(x,65,s,14,true));
-  line(20,92,780,92);
-  data.targets.slice(0,7).forEach((t,i)=>{
-    const y=105+i*47;
-    if (i===selected) { c.strokeStyle=ink; c.lineWidth=2; c.strokeRect(20,y-3,760,40); }
-    text(30,y+5,t.name.slice(0,19),17,i===selected);
-    text(318,y+5,t.distance_nm.toFixed(2),17);
-    text(430,y+5,t.sog_avg["120"].toFixed(1),17);
-    text(536,y+5,t.cog_avg["120"].toFixed(0)+"°",17);
-    text(646,y+5,(t.gain_m["300"]>=0?"+":"")+t.gain_m["300"].toFixed(0)+" m",17);
-    line(20,y+42,780,y+42,1,"#bbb");
+  const start=Math.floor(selected/3)*3, own=data.own;
+  data.targets.slice(start,start+3).forEach((t,i)=>{
+    const y=88+i*72;
+    relativeArrow(18,y+35,t.bearing_deg);boatName(t.name,y);
+    const distance=t.distance_nm.toFixed(t.distance_nm<100?2:1);
+    text(222,y,distance,distance.length<=4?60:40,true);text(314,y+49,"NM",20,true);
+    const speed=t.sog_avg["1800"].toFixed(1);
+    text(362,y,speed,speed.length<=3?60:40,true);
+    const sogTenths=Math.round((t.sog_avg["1800"]-own.sog_avg["1800"])*10);
+    text(460,y+15,(sogTenths>=0?"+":"")+(sogTenths/10).toFixed(1),40,true);
+    text(362,y+49,"SOG",20,true);
+    text(572,y,(Math.round(t.cog_avg["1800"])%360)+"°",60,true);
+    const cogDelta=Math.round(((t.cog_avg["1800"]-own.cog_avg["1800"]+540)%360)-180);
+    text(792,y+15,(cogDelta>=0?"+":"")+cogDelta,40,true,"right");text(572,y+49,"COG",20,true);
+    for(const boundary of [218,354,564])line(boundary,y+4,boundary,y+67,1);
+    line(0,y+71,800,y+71,1);
   });
-  text(26,401,"Gain + : l'écart avec nous se réduit. Moyennes sur échantillons disponibles.",11);
 }
+
 function graph() {
   const t=target(); if (!t) return;
-  text(27,65,t.name,20,true);
-  text(770,69,"ECART "+t.distance_nm.toFixed(2)+" NM",16,true,"right");
-  const x0=78,y0=130,w=660,h=230;
-  line(x0,y0,x0,y0+h,2); line(x0,y0+h,x0+w,y0+h,2);
+  text(27,112,t.name,26,true);
+  text(770,113,"ÉCART "+t.distance_nm.toFixed(2)+" NM",24,true,"right");
+  const x0=78,y0=149,w=660,h=91;
+  line(x0,y0,x0,y0+h,3); line(x0,y0+h,x0+w,y0+h,3);
   const pts=t.history.filter(v=>v[0]>=data.timestamp-300);
   if (pts.length) {
     const vals=pts.map(v=>v[1]), min=Math.min(...vals), max=Math.max(...vals);
     const pad=Math.max(.05,(max-min)*.15),lo=min-pad,hi=max+pad;
     for (const f of [0,.5,1]) {
-      const y=y0+h-f*h; line(x0,y,x0+w,y,1,"#bbb",[3,5]);
-      text(70,y,(lo+f*(hi-lo)).toFixed(2),11,false,"right");
+      const y=y0+h-f*h; line(x0,y,x0+w,y,1.5,"#888",[4,5]);
+      text(69,y-8,(lo+f*(hi-lo)).toFixed(2),16,true,"right");
     }
     c.beginPath();
     pts.forEach(([time,gap],i)=>{
@@ -109,50 +328,129 @@ function graph() {
       const y=y0+h-(gap-lo)/(hi-lo)*h;
       if (i===0) c.moveTo(x,y); else c.lineTo(x,y);
     });
-    c.strokeStyle=ink; c.lineWidth=3; c.stroke();
+    c.strokeStyle=ink; c.lineWidth=4; c.stroke();
   }
-  text(x0,374,"-5 MIN",12); text(x0+w,374,"MAINTENANT",12,false,"right");
-  text(78,400,"Distance avec nous (NM) · courbe montante : le concurrent s'éloigne",12);
+  text(x0,247,"-5 MIN",16,true); text(x0+w,247,"MAINTENANT",16,true,"right");
+  text(78,278,"DISTANCE NM · HAUSSE = ÉCART AUGMENTE",15,true);
 }
 function detail() {
   const t=target(); if (!t) return;
-  text(27,67,t.name,25,true); text(28,116,"MMSI  "+t.mmsi,13);
-  line(390,105,390,408);
+  text(27,109,t.name,25,true); text(770,113,"MMSI "+t.mmsi,16,true,"right");
+  line(390,143,390,301,2);
   const left=[
     ["DISTANCE",t.distance_nm.toFixed(2)+" NM"],
-    ["RELEVEMENT",t.bearing_deg.toFixed(0)+"°"],
-    ["SOG / COG",t.sog.toFixed(1)+" kn  /  "+t.cog.toFixed(0)+"°"],
-    ["CPA / TCPA",t.cpa_nm.toFixed(2)+" NM  /  "+t.tcpa_min.toFixed(0)+" min"]
+    ["RELÈVEMENT",t.bearing_deg.toFixed(0)+"°"],
+    ["CPA / TCPA",t.cpa_nm.toFixed(2)+" NM / "+t.tcpa_min.toFixed(0)+" min"],
+    ["GAIN 5 MIN",(t.gain_m["300"]>=0?"+":"")+t.gain_m["300"].toFixed(0)+" m"]
   ];
-  left.forEach(([label,value],i)=>{const y=160+i*62;text(28,y,label,12);text(28,y+18,value,20,true);});
-  const fmt=(field,unit,digits)=>[30,120,300].map(v=>t[field][String(v)].toFixed(digits)+unit).join(" / ");
   const right=[
-    ["SOG 30s / 2m / 5m",fmt("sog_avg","",1)],
-    ["COG 30s / 2m / 5m",fmt("cog_avg","°",0)],
-    ["GAIN 30s / 2m / 5m",[30,120,300].map(v=>(t.gain_m[String(v)]>=0?"+":"")+t.gain_m[String(v)].toFixed(0)).join(" / ")+" m"]
+    ["SOG / COG ACTUELS",t.sog.toFixed(1)+" kn / "+t.cog.toFixed(0)+"°"],
+    ["SOG MOY 30 MIN",t.sog_avg["1800"].toFixed(1)+" kn"],
+    ["COG MOY 30 MIN",t.cog_avg["1800"].toFixed(0)+"°"],
+    ["SOG MOY 30S / 2M / 5M",[30,120,300].map(v=>t.sog_avg[String(v)].toFixed(1)).join(" / ")]
   ];
-  right.forEach(([label,value],i)=>{const y=160+i*82;text(416,y,label,12);text(416,y+22,value,18,true);});
-  text(416,399,"GAIN + : écart réduit",12);
+  for (const [rows,x] of [[left,28],[right,414]]) rows.forEach(([name,value],i)=>{
+    const y=145+i*39;text(x,y,name,13,true);text(x,y+16,value,19,true);
+  });
+}
+function drawIridiumAlert(alert) {
+  c.strokeStyle=ink;c.lineWidth=3;c.strokeRect(76,119,648,177);
+  text(400,130,"IRIDIUM",61,true,"center");
+  text(400,211,"VACATION "+alert.time,26,true,"center");
+  text(400,266,"BOUTON CENTRAL : ACQUITTER",19,true,"center");
 }
 function draw() {
   frame();
-  if (!data) {text(400,225,"EN ATTENTE DES DONNEES AIS",19,true,"center");return;}
-  [map,table,graph,detail][page]();
+  if (!data) {text(400,225,"EN ATTENTE DES DONNÉES AIS",25,true,"center");return;}
+  const alert=pendingIridium(new Date());
+  if (alert) {drawIridiumAlert(alert);return;}
+  if (!data.own || !data.targets.length) {
+    text(400,225,!data.own?(data.source_status||"GPS EN ATTENTE"):
+      data.source_status==="AIS NON RECU"?"AIS NON RECU":"AUCUNE CIBLE SURVEILLÉE",28,true,"center");
+    text(400,270,!data.own?"Vérifier l'Actisense et la position GPS.":
+      data.source_status==="AIS NON RECU"?"Vérifier les conversions AIS du NGW-1.":
+      "Ajoutez un MMSI sous l'écran.",20,true,"center");
+    return;
+  }
+  [table,graph,detail][page]();
 }
 function navigate(which) {
-  if (which==="left") page=(page+3)%4;
-  if (which==="right") page=(page+1)%4;
-  if (which==="enter" && data?.targets?.length) selected=(selected+1)%data.targets.length;
+  if (which==="left") page=(page+2)%3;
+  if (which==="right") page=(page+1)%3;
+  const alert=pendingIridium(new Date());
+  if (which==="enter" && alert) {
+    lastAcknowledgedDue=alert.due.getTime();
+    localStorage.setItem(iridiumAckKey,String(lastAcknowledgedDue));
+  } else if (which==="enter" && data?.targets?.length) {
+    selected=(selected+1)%data.targets.length;
+  }
   selectedMmsi=target()?.mmsi; draw();
 }
 canvas.addEventListener("click",e=>{
   const rect=canvas.getBoundingClientRect();
   const x=(e.clientX-rect.left)*800/rect.width, y=(e.clientY-rect.top)*480/rect.height;
-  if (y>=438) navigate(x<265?"left":x>535?"right":"enter");
+  if (y>=400) navigate(x<80?"left":x>735?"right":"enter");
 });
 document.addEventListener("keydown",e=>{
+  if (e.target.closest("form, button")) return;
   const action={ArrowLeft:"left",ArrowRight:"right",Enter:"enter"," ":"enter",a:"left",d:"right",s:"enter"}[e.key];
   if (action) {e.preventDefault();navigate(action);}
+});
+function status(message,error=false) {
+  watchStatus.textContent=message;
+  watchStatus.classList.toggle("error",error);
+}
+function renderWatchlist() {
+  watchedList.replaceChildren();
+  if (!watched.length) {
+    const li=document.createElement("li"); li.textContent="Aucun MMSI ajouté."; watchedList.append(li);
+  }
+  watched.forEach(mmsi=>{
+    const li=document.createElement("li"), label=document.createElement("span"), button=document.createElement("button");
+    label.textContent=String(mmsi); button.textContent="Retirer";
+    button.setAttribute("aria-label","Retirer le MMSI "+mmsi);
+    button.addEventListener("click",()=>saveWatchlist(watched.filter(v=>v!==mmsi)));
+    li.append(label,button); watchedList.append(li);
+  });
+  detectedList.replaceChildren();
+  detected.forEach(boat=>{
+    const li=document.createElement("li"), button=document.createElement("button");
+    button.textContent=boat.name+" · "+boat.mmsi;
+    button.disabled=watched.includes(boat.mmsi);
+    button.title=button.disabled?"Déjà surveillé":"Ajouter ce MMSI";
+    button.addEventListener("click",()=>saveWatchlist([...watched,boat.mmsi]));
+    li.append(button); detectedList.append(li);
+  });
+}
+async function loadWatchlist() {
+  try {
+    const response=await fetch("/watchlist",{cache:"no-store"});
+    if (!response.ok) throw new Error("HTTP "+response.status);
+    const value=await response.json();
+    watched=value.mmsi; detected=value.detected; renderWatchlist();
+  } catch (error) {status("Impossible de charger la liste MMSI.",true);}
+}
+async function saveWatchlist(next) {
+  try {
+    const response=await fetch("/watchlist",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mmsi:next})
+    });
+    const value=await response.json();
+    if (!response.ok) throw new Error(value.error || "Erreur de sauvegarde");
+    watched=value.mmsi;
+    renderWatchlist();
+    status("Liste MMSI enregistrée.");
+    await refresh();
+    return true;
+  } catch (error) {status("Liste non enregistrée : "+error.message,true); return false;}
+}
+watchForm.addEventListener("submit",e=>{
+  e.preventDefault();
+  const digits=watchInput.value.trim();
+  if (!/^[0-9]{9}$/.test(digits)) {status("Un MMSI doit contenir exactement 9 chiffres.",true);return;}
+  const mmsi=digits;
+  if (watched.includes(mmsi)) {status("Ce MMSI est déjà surveillé.",true);return;}
+  saveWatchlist([...watched,mmsi]).then(saved=>{if (saved) watchInput.value="";});
 });
 async function refresh() {
   try {
@@ -162,9 +460,109 @@ async function refresh() {
     selected=Math.max(0,data.targets.findIndex(t=>t.mmsi===selectedMmsi));
     selectedMmsi=target()?.mmsi; draw();
   } catch (error) {
-    frame();text(400,225,"CONNEXION AU SIMULATEUR PERDUE",18,true,"center");
+    frame();text(400,225,"CONNEXION AU SIMULATEUR PERDUE",24,true,"center");
   }
 }
-draw(); refresh(); setInterval(refresh,1000);
+const crewForm=document.getElementById("crew-form");
+const crewRows=document.getElementById("crew-rows");
+const crewStatus=document.getElementById("crew-status");
+const slotForm=document.getElementById("slot-form"), slotList=document.getElementById("slot-list");
+function showCrew(config) {
+  crewRows.replaceChildren();
+  scheduleSlots=config.slots||[]; scheduleDemo=!!config.demo;
+  config.members.forEach((member,index)=>{
+    const row=document.createElement("div"); row.className="crew-row";
+    const label=document.createElement("label"); label.textContent="Équipier "+(index+1);
+    const name=document.createElement("input"); name.value=member.name; name.maxLength=18; name.required=true;
+    const select=document.createElement("select");
+    for (const [value,text] of [["active","Actif"],["standby","Standby"],["off","Off"]]) {
+      const option=document.createElement("option"); option.value=value; option.textContent=text; select.append(option);
+    }
+    select.value=member.status;
+    row.append(label,name,select); crewRows.append(row);
+  });
+  const memberSelect=document.getElementById("slot-member"); memberSelect.replaceChildren();
+  config.members.forEach((member,i)=>{const option=document.createElement("option");option.value=i;option.textContent=member.name;memberSelect.append(option);});
+  renderSlots();
+  document.getElementById("iridium-morning").value=config.iridium_times?.[0] || "06:35";
+  document.getElementById("iridium-evening").value=config.iridium_times?.[1] || "18:35";
+}
+async function loadCrew() {
+  try {
+    const response=await fetch("/crew",{cache:"no-store"});
+    if (!response.ok) throw new Error("HTTP "+response.status);
+    showCrew(await response.json());
+  } catch (error) {crewStatus.textContent="Impossible de charger l'équipage.";}
+}
+function renderSlots() {
+  document.getElementById("clear-demo").disabled=!scheduleDemo;
+  document.getElementById("load-demo").disabled=!scheduleDemo&&scheduleSlots.length>0;
+  slotList.replaceChildren();
+  scheduleSlots.forEach((slot,index)=>{
+    const li=document.createElement("li"), label=document.createElement("span"), button=document.createElement("button");
+    label.textContent=crewRows.children[slot.member]?.querySelector("input")?.value+" · "+
+      ({active:"Actif",standby:"Standby",off:"Repos"}[slot.status])+" · "+
+      shortTime(slot.start)+" → "+shortTime(slot.end);
+    button.textContent="Retirer";button.type="button";
+    button.addEventListener("click",async()=>{
+      const before=scheduleSlots;scheduleSlots=scheduleSlots.filter((_,i)=>i!==index);
+      if (!await saveCrew()) {scheduleSlots=before;renderSlots();}
+    });
+    li.append(label,button);slotList.append(li);
+  });
+}
+async function saveCrew() {
+  const members=[...crewRows.children].map(row=>({
+    name:row.querySelector("input").value.trim(), status:row.querySelector("select").value
+  }));
+  const payload={members,rotation_minutes:5,slots:scheduleSlots,demo:scheduleDemo,
+    iridium_times:[document.getElementById("iridium-morning").value,
+                   document.getElementById("iridium-evening").value]};
+  try {
+    const response=await fetch("/crew",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const result=await response.json();
+    if (!response.ok) throw new Error(result.error);
+    scheduleSlots=result.slots;scheduleDemo=!!result.demo;renderSlots();
+    crewStatus.textContent="Équipage et planning enregistrés.";
+    await refresh();return true;
+  } catch(error) {crewStatus.textContent="Erreur : "+error.message;return false;}
+}
+crewForm.addEventListener("submit",e=>{e.preventDefault();saveCrew();});
+document.getElementById("load-demo").addEventListener("click",async()=>{
+  const patterns=[
+    [["off",-90,20],["standby",20,50],["active",50,170],["standby",170,200],["off",200,300]],
+    [["standby",-60,-10],["active",-10,110],["standby",110,140],["off",140,300]],
+    [["active",-70,50],["standby",50,80],["off",80,200],["standby",200,230],["active",230,300]],
+    [["off",-90,110],["standby",110,140],["active",140,260],["standby",260,300]],
+    [["standby",-60,20],["off",20,170],["standby",170,200],["active",200,300]]
+  ];
+  const anchor=Math.floor(Date.now()/300000)*300000;
+  scheduleSlots=patterns.flatMap((rows,member)=>rows.map(([status,start,end])=>({
+    member,status,start:new Date(anchor+start*60000).toISOString(),end:new Date(anchor+end*60000).toISOString()
+  })));
+  scheduleDemo=true;
+  patterns.forEach((rows,i)=>{crewRows.children[i].querySelector("select").value=rows.find(([,start,end])=>start<=0&&end>0)[0];});
+  await saveCrew();
+});
+document.getElementById("clear-demo").addEventListener("click",async()=>{
+  if (!scheduleDemo) return;
+  const previous=scheduleSlots;
+  scheduleSlots=[];scheduleDemo=false;
+  if (!await saveCrew()) {scheduleSlots=previous;scheduleDemo=true;renderSlots();}
+});
+slotForm.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const start=document.getElementById("slot-start").value;
+  const end=document.getElementById("slot-end").value;
+  if (!start||!end||new Date(end)<=new Date(start)) {crewStatus.textContent="Fin du créneau après le début requise.";return;}
+  const previous=scheduleSlots;
+  scheduleSlots=[...previous,{member:Number(document.getElementById("slot-member").value),
+    status:document.getElementById("slot-status").value,
+    start:new Date(start).toISOString(),end:new Date(end).toISOString()}];
+  if (!await saveCrew()) scheduleSlots=previous;
+});
+
+document.fonts.load("bold 16px Terminus").then(draw);
+draw(); loadCrew(); loadWatchlist(); refresh(); setInterval(refresh,1000); setInterval(draw,1000); setInterval(loadWatchlist,5000);
 </script>
 </html>

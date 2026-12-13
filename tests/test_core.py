@@ -39,6 +39,23 @@ class CoreTests(unittest.TestCase):
         self.assertAlmostEqual(metric["sog_avg"][120], 8)
         self.assertEqual(len(metric["history"]), 4)
 
+    def test_thirty_minute_averages_for_own_and_target(self):
+        engine = RaceEngine()
+        lat, lon = destination(0, 0, 0, 1)
+        for t, own_sog, own_cog, target_sog, target_cog in (
+            (0, 6, 359, 8, 359),
+            (1800, 10, 1, 12, 1),
+        ):
+            engine.ingest(
+                Observation(1, "own", 0, 0, own_sog, own_cog, t),
+                [Observation(2, "target", lat, lon, target_sog, target_cog, t)],
+            )
+        snapshot = engine.snapshot()
+        self.assertAlmostEqual(snapshot["own"]["sog_avg"][1800], 8)
+        self.assertAlmostEqual(snapshot["targets"][0]["sog_avg"][1800], 10)
+        for boat in (snapshot["own"], snapshot["targets"][0]):
+            self.assertTrue(boat["cog_avg"][1800] < 2 or boat["cog_avg"][1800] > 358)
+
     def test_fleet_has_six_targets(self):
         sim = FleetSimulator()
         own, targets = sim.step()

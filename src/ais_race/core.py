@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from math import asin, atan2, cos, degrees, hypot, radians, sin, sqrt
 
 EARTH_NM = 3440.065
-HORIZONS = (30, 120, 300)
+HORIZONS = (30, 120, 300, 1800)
 
 
 @dataclass(frozen=True)
@@ -120,13 +120,30 @@ class RaceEngine:
             while samples and boat.timestamp - samples[0][0] > self.retention_s:
                 samples.popleft()
 
-    def snapshot(self) -> dict:
+    def retain_targets(self, watched_mmsi: set[int]) -> None:
+        """Discard history for boats no longer monitored."""
+        for mmsi in list(self.history):
+            if mmsi != self.own_mmsi and mmsi not in watched_mmsi:
+                del self.history[mmsi]
+                self.gaps.pop(mmsi, None)
+
+    def snapshot(self, watched_mmsi: set[int] | None = None) -> dict:
         if self.own_mmsi is None:
             raise ValueError("No observations yet")
         own = self.history[self.own_mmsi][-1]
+        own_samples = self.history[self.own_mmsi]
+        own_data = asdict(own)
+        own_data["sog_avg"] = {}
+        own_data["cog_avg"] = {}
+        for seconds in HORIZONS:
+            recent = [s for s in own_samples if s.timestamp >= own.timestamp - seconds]
+            own_data["sog_avg"][seconds] = sum(s.sog for s in recent) / len(recent)
+            own_data["cog_avg"][seconds] = circular_mean([s.cog for s in recent])
         targets = []
         for mmsi, samples in self.history.items():
             if mmsi == self.own_mmsi:
+                continue
+            if watched_mmsi is not None and mmsi not in watched_mmsi:
                 continue
             current = samples[-1]
             # Do not show stale AIS targets indefinitely.
@@ -155,7 +172,7 @@ class RaceEngine:
         return {
             "schema": 1,
             "timestamp": own.timestamp,
-            "own": asdict(own),
+            "own": own_data,
             "targets": targets,
             "units": {"distance": "NM", "speed": "kn", "angle": "degrees true", "gain": "m", "tcpa": "min"},
         }

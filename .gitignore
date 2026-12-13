@@ -3,3 +3,10 @@ __pycache__/
 *.egg-info/
 .venv/
 snapshot.json
+
+config/device_token.txt
+firmware-e1001/ais_live/wifi_config.h
+config/crew.json
+
+dist/
+build/
