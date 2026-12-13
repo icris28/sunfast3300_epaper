@@ -17,11 +17,21 @@ les MMSI, les quarts et les vacations Iridium. Aucun réseau Wi-Fi n'est requis.
    `C:\SunFast3300-AIS`. Double-cliquer sur `Demarrer.cmd`. Au premier lancement,
    saisir les deux ports COM indiqués par Windows. Ils sont mémorisés dans
    `config\ports.json`. Le navigateur s'ouvre sur `http://127.0.0.1:8765/`.
-4. Sous l'écran, saisir les MMSI réels à surveiller. Le planning du PDF
+4. Sous l'écran, vérifier les MMSI réels à surveiller. Le planning du PDF
    Sydney–Hobart 2026 est préchargé, du 26 décembre 16 h au 31 décembre 16 h
    en UTC+11. Vérifier les noms, les vacations Iridium et les créneaux avant
-   le départ. La liste MMSI est vide ; aucun bateau fictif n'est chargé.
+   le départ. Cinq MMSI sont préchargés : Minh River 503204210, Disko Trooper
+   503097760, Toucan 503161750, Brittany Double 503107670 et Mistral
+   503080360. L'entrée « Mistral » sans numéro n'est pas utilisée.
    La frise reste vide hors de cette période puis apparaît automatiquement.
+
+Si l'E1001 est indisponible, lancer `Demarrer_PC.cmd` : l'écran 800 × 480
+s'affiche dans le navigateur du portable, avec les mêmes données Actisense.
+`Essai_PC.cmd` ouvre ce même écran avec six bateaux fictifs, sans matériel.
+Dans les deux modes, le bouton « Activer les données de test » permet de
+basculer entre AIS réel et fictif lorsque le port Actisense est configuré.
+Le mode test affiche `DEMO AIS` et ne modifie pas les cinq MMSI enregistrés.
+`Essai_E1001.cmd` envoie aussi les bateaux fictifs à l'écran USB branché.
 
 Le lancement utilise par défaut **4800 bauds** sur l'Actisense. Si son réglage
 est 38400 bauds, modifier `ngw_baud` dans `config\ports.json`. Le port E1001
@@ -29,7 +39,7 @@ est à 115200 bauds. Le numéro COM peut changer après reconnexion : modifier
 les deux noms dans ce même fichier. `SunFast3300-AIS.exe --list-ports` affiche
 les ports détectés. La commande `SunFast3300-AIS.exe --demo --screen-port COMx`
 permet de vérifier le câble de l'écran avec des données fictives ; elle affiche
-clairement `DEMO USB`. Arrêter ce mode avant la navigation.
+clairement `DEMO AIS`. Quitter ce mode avant la navigation.
 
 ## Vérification Actisense indispensable
 

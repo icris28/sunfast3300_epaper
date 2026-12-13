@@ -213,15 +213,33 @@ Les noms occupent au besoin deux lignes. Les écarts SOG/COG sont affichés
 (écart COG signé par le chemin angulaire le plus court). La distance est en NM.
 Le firmware utilise les bitmaps embarqués dans `terminus_font.h`.
 
+## Laboratoire web autonome
+
+Ouvrir `docs/index.html` dans un navigateur récent pour essayer une flotte
+entièrement fictive sans Python ni matériel. Lorsque le programme Python tourne,
+le même laboratoire est également disponible à `http://127.0.0.1:8765/lab/`.
+La page principale `/` reste l'afficheur de bord avec les réglages MMSI et quarts.
+
 ## PC de bord sans Wi-Fi
 
-La distribution Windows autonome est `dist/SunFast3300-AIS-bord-2026-12-13.zip`.
+La distribution Windows autonome est `dist/SunFast3300-AIS-bord-PC-2026-12-13.zip`.
 Elle contient l'exécutable, un démarrage par double-clic, le guide
 [`BOAT_SETUP.md`](BOAT_SETUP.md) et le firmware USB compilé. Le PC reçoit
 les phrases NMEA 0183 du NGW-1-USB (issues du réseau NMEA 2000) par un
 port COM et envoie les données de l'E1001 par un second port COM. Le planning Sydney–Hobart du 26 au 31 décembre 2026 est inclus dans
-`config/crew.json` ; les ports COM et les vrais MMSI restent à saisir sur le PC
-de bord. Le firmware Wi-Fi de démonstration reste
+`config/crew.json`. La liste par défaut contient Minh River **503204210**,
+Disko Trooper **503097760**, Toucan **503161750**, Brittany Double
+**503107670** et Mistral **503080360**. La mention de Mistral sans numéro a
+été ignorée. Les ports COM restent à choisir sur le PC de bord.
+
+`Demarrer.cmd` utilise l'Actisense et l'E1001 par USB. Si l'écran e-paper
+tombe en panne, `Demarrer_PC.cmd` affiche les mêmes données dans le navigateur
+du portable, sans port E1001. `Essai_PC.cmd` démarre sans matériel avec six
+bateaux fictifs. Le bouton « Activer les données de test » sur la page locale
+permet aussi de basculer, avec un indicateur `DEMO AIS` visible ; les MMSI
+enregistrés ne sont jamais remplacés par les MMSI fictifs. L'accès à
+`/lab/` ouvre le laboratoire e-paper autonome de la branche web.
+Le firmware Wi-Fi de démonstration reste
 disponible séparément dans `firmware-e1001/ais_live`.
 
 

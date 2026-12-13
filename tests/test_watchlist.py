@@ -9,10 +9,18 @@ from ais_race.app import ingest_watched
 from ais_race.core import RaceEngine
 from ais_race.server import SnapshotServer
 from ais_race.simulator import FleetSimulator
-from ais_race.watchlist import Watchlist
+from ais_race.watchlist import DEFAULT_BOAT_MMSI, Watchlist
 
 
 class WatchlistTests(unittest.TestCase):
+    def test_boat_defaults_and_saved_override(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "watchlist.json"
+            watchlist = Watchlist(path, DEFAULT_BOAT_MMSI)
+            self.assertEqual(watchlist.get(), DEFAULT_BOAT_MMSI)
+            watchlist.set(["003000001"])
+            self.assertEqual(Watchlist(path, DEFAULT_BOAT_MMSI).get(), ["003000001"])
+
     def test_saved_selection_controls_snapshots_and_survives_restart(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "watchlist.json"

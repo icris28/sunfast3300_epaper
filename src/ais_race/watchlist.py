@@ -8,6 +8,13 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
+DEFAULT_BOAT_MMSI = ["503204210", "503097760", "503161750", "503107670", "503080360"]
+DEFAULT_BOAT_NAMES = {
+    503204210: "MINH RIVER", 503097760: "DISKO TROOPER",
+    503161750: "TOUCAN", 503107670: "BRITTANY DOUBLE",
+    503080360: "MISTRAL",
+}
+
 
 def validate_mmsi(values: object) -> list[str]:
     if not isinstance(values, list):
@@ -27,10 +34,10 @@ def validate_mmsi(values: object) -> list[str]:
 
 
 class Watchlist:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, defaults: list[str] | None = None) -> None:
         self.path = path
         self.lock = Lock()
-        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"mmsi": []}
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"mmsi": defaults or []}
         self._mmsi = validate_mmsi(saved["mmsi"])
 
     def get(self) -> list[str]:

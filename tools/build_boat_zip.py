@@ -5,7 +5,7 @@ import tempfile
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'dist/SunFast3300-AIS-bord-2026-12-13.zip'
+out = root / 'dist/SunFast3300-AIS-bord-PC-2026-12-13.zip'
 exe = root / 'dist/SunFast3300-AIS.exe'
 firmware = root / 'firmware-e1001/ais_usb'
 source = (firmware / 'ais_usb.ino').read_bytes()
@@ -31,10 +31,14 @@ else:
 contents = {
     'SunFast3300-AIS.exe': exe.read_bytes(),
     'Demarrer.cmd': b'@echo off\r\ncd /d "%~dp0"\r\n"%~dp0SunFast3300-AIS.exe" %*\r\npause\r\n',
+    'Demarrer_PC.cmd': b'@echo off\r\ncd /d "%~dp0"\r\n"%~dp0SunFast3300-AIS.exe" --no-screen %*\r\npause\r\n',
+    'Essai_PC.cmd': b'@echo off\r\ncd /d "%~dp0"\r\n"%~dp0SunFast3300-AIS.exe" --no-screen --demo %*\r\npause\r\n',
+    'Essai_E1001.cmd': b'@echo off\r\ncd /d "%~dp0"\r\n"%~dp0SunFast3300-AIS.exe" --demo %*\r\npause\r\n',
     'Ports.cmd': b'@echo off\r\ncd /d "%~dp0"\r\n"%~dp0SunFast3300-AIS.exe" --list-ports\r\npause\r\n',
     'BOAT_SETUP.md': (root / 'BOAT_SETUP.md').read_bytes(),
     'Terminus-LICENSE.txt': (root / 'src/ais_race/Terminus-LICENSE.txt').read_bytes(),
     'config/crew.json': (root / 'config/quarts_sydney_hobart_2026.json').read_bytes(),
+    'config/watchlist.json': (root / 'config/watchlist_defaults.json').read_bytes(),
     'firmware_usb/ais_usb.ino': source,
     'firmware_usb/driver.h': (firmware / 'driver.h').read_bytes(),
     'firmware_usb/terminus_font.h': (firmware / 'terminus_font.h').read_bytes(),

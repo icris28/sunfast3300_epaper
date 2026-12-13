@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 import webbrowser
 from pathlib import Path
@@ -48,8 +49,8 @@ def main() -> None:
                         default=Path(__file__).resolve().parents[2] / "config" / "crew.json",
                         help="Persistent crew roster and Iridium times")
     args = parser.parse_args()
-    if args.speed <= 0:
-        parser.error("--speed must be positive")
+    if not math.isfinite(args.speed) or not 0 < args.speed <= 100:
+        parser.error("--speed must be finite and between 0 and 100")
     if args.device_port is not None and not 1 <= args.device_port <= 65535:
         parser.error("--device-port must be between 1 and 65535")
     if args.device_port == args.port:

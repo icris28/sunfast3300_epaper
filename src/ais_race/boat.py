@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import webbrowser
+from dataclasses import replace
 from pathlib import Path
 
 import serial
@@ -17,7 +18,7 @@ from .crew import Crew
 from .device_server import compact_snapshot
 from .nmea import NMEAFeed
 from .server import SnapshotServer
-from .watchlist import Watchlist
+from .watchlist import DEFAULT_BOAT_MMSI, DEFAULT_BOAT_NAMES, Watchlist
 from .weather import next_releases
 
 
@@ -34,6 +35,7 @@ def main() -> None:
     parser.add_argument("--list-ports", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--demo", action="store_true", help="Données fictives pour essai USB sans Actisense")
+    parser.add_argument("--no-screen", action="store_true", help="Affichage sur le PC seul, sans E1001")
     args = parser.parse_args()
     if args.list_ports:
         for item in ports():
@@ -44,34 +46,43 @@ def main() -> None:
     args.ngw_port = args.ngw_port or saved.get("ngw_port")
     args.screen_port = args.screen_port or saved.get("screen_port")
     args.ngw_baud = args.ngw_baud or saved.get("ngw_baud", 4800)
-    if not args.screen_port or (not args.ngw_port and not args.demo):
+    if (not args.screen_port and not args.no_screen) or (not args.ngw_port and not args.demo):
         print("Ports USB détectés :")
         for item in ports():
             print(f"{item['port']}: {item['description']}")
         if not sys.stdin.isatty():
-            parser.error("Indiquer --screen-port et --ngw-port (ou --demo pour un essai)")
+            parser.error("Indiquer --ngw-port et --screen-port, ou --no-screen/--demo")
         if not args.ngw_port and not args.demo:
             args.ngw_port = input("Port COM Actisense NGW-1 : ").strip().upper()
-        if not args.screen_port:
+        if not args.screen_port and not args.no_screen:
             args.screen_port = input("Port COM écran E1001 : ").strip().upper()
-        if not args.screen_port or (not args.ngw_port and not args.demo):
-            parser.error("Deux ports COM sont requis")
+        if (not args.screen_port and not args.no_screen) or (not args.ngw_port and not args.demo):
+            parser.error("Port COM requis pour la source de données ou l'écran actif")
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(json.dumps({"ngw_port": args.ngw_port,
             "screen_port": args.screen_port, "ngw_baud": args.ngw_baud}, indent=2)+"\n",encoding="utf-8")
         print(f"Ports mémorisés dans {config_path}",flush=True)
-    if args.ngw_port and args.ngw_port.upper() == args.screen_port.upper():
+    if args.ngw_port and args.screen_port and not args.no_screen and args.ngw_port.upper() == args.screen_port.upper():
         parser.error("L'Actisense et l'écran doivent avoir deux ports distincts")
 
     home = Path.cwd()
     config = home / "config"
-    watchlist, crew = Watchlist(config / "watchlist.json"), Crew(config / "crew.json")
+    watchlist, crew = Watchlist(config / "watchlist.json", DEFAULT_BOAT_MMSI), Crew(config / "crew.json")
     feed, feed_lock = NMEAFeed(), threading.Lock()
     engine, last_ingested = RaceEngine(), {}
-    simulator = None
+    from .simulator import FleetSimulator
+    test_mode = threading.Event()
     if args.demo:
-        from .simulator import FleetSimulator
-        simulator = FleetSimulator()
+        test_mode.set()
+
+    def set_test_mode(enabled: bool) -> bool:
+        if not enabled and not args.ngw_port:
+            raise ValueError("Configurer le port Actisense avant de quitter le mode test.")
+        if enabled:
+            test_mode.set()
+        else:
+            test_mode.clear()
+        return test_mode.is_set()
 
     def read_ngw():
         while True:
@@ -120,40 +131,54 @@ def main() -> None:
                 print(f"E1001 déconnecté : {exc}; nouvel essai dans 5 s", flush=True)
                 time.sleep(5)
 
-    if not args.demo:
+    if args.ngw_port:
         threading.Thread(target=read_ngw, daemon=True).start()
     try:
-        server = SnapshotServer(port=args.port, watchlist=watchlist, crew=crew)
+        server = SnapshotServer(port=args.port, watchlist=watchlist, crew=crew,
+                                mode_get=test_mode.is_set, mode_set=set_test_mode)
     except OSError as exc:
         parser.error(f"Port navigateur {args.port} occupé : {exc}")
     snapshot_lock = threading.Lock()
     snapshot = {"schema": 1, "targets": [], "own": None, "weather": next_releases(),
-                "crew": crew.get(), "source_status": "GPS EN ATTENTE", "timestamp": time.time()}
+                "crew": crew.get(), "source_status": "DEMO AIS" if args.demo else "GPS EN ATTENTE",
+                "test_mode": args.demo, "timestamp": time.time()}
     server.update(snapshot)
     server.start()
-    threading.Thread(target=send_screen, daemon=True).start()
+    if not args.no_screen:
+        threading.Thread(target=send_screen, daemon=True).start()
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Contrôle local : {url}", flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:
+        previous_mode = None
+        simulator = None
         while True:
             now = time.time()
+            demo = test_mode.is_set()
+            if demo != previous_mode:
+                engine, last_ingested = RaceEngine(), {}
+                simulator = FleetSimulator() if demo else None
+                previous_mode = demo
             if simulator:
                 own, targets = simulator.step(1)
                 own = Observation(own.mmsi, own.name, own.lat, own.lon, own.sog, own.cog, now)
                 targets = [Observation(t.mmsi, t.name, t.lat, t.lon, t.sog, t.cog, now)
                            for t in targets]
-                status = "DEMO USB"
+                status = "DEMO AIS"
             else:
                 with feed_lock:
                     own, targets = feed.current(now)
                     seen, ais_seen = feed.sentences, feed.ais_seen
+                targets = [replace(t, name=DEFAULT_BOAT_NAMES[t.mmsi])
+                           if t.name == f"MMSI {t.mmsi:09d}" and t.mmsi in DEFAULT_BOAT_NAMES
+                           else t for t in targets]
                 status = "GPS EN ATTENTE" if own is None else (
                     "AIS NON RECU" if now - ais_seen > 180 else "DONNEES A JOUR")
                 if not seen:
                     status = "ACTISENSE EN ATTENTE"
-            selected = {int(m) for m in watchlist.get()}
+            selected = ({boat.mmsi for boat in targets} if demo else
+                        {int(m) for m in watchlist.get()})
             engine.retain_targets(selected)
             if own:
                 own = Observation(own.mmsi, own.name, own.lat, own.lon, own.sog, own.cog, now)
@@ -165,10 +190,12 @@ def main() -> None:
                 next_snapshot = engine.snapshot(selected)
             else:
                 next_snapshot = {"schema": 1, "timestamp": now, "own": None, "targets": [], "units": {}}
-            next_snapshot.update(weather=next_releases(), crew=crew.get(), source_status=status)
+            next_snapshot.update(weather=next_releases(), crew=crew.get(),
+                                 source_status=status, test_mode=demo)
             with snapshot_lock:
                 snapshot = next_snapshot
-            server.update(snapshot, [{"mmsi": f"{t.mmsi:09d}", "name": t.name} for t in targets])
+            server.update(snapshot, [] if demo else
+                          [{"mmsi": f"{t.mmsi:09d}", "name": t.name} for t in targets])
             time.sleep(1)
     except KeyboardInterrupt:
         pass

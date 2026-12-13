@@ -32,6 +32,12 @@
   <h1>Sun Fast 3300 · reTerminal E1001 virtuel</h1>
   <canvas id="screen" width="800" height="480" aria-label="Afficheur AIS 800 par 480 pixels"></canvas>
   <p>Flèches gauche/droite : Liste, Graphiques et Détail · Entrée ou espace : cible suivante.</p>
+  <section id="mode-panel" aria-labelledby="mode-title">
+    <h2 id="mode-title">Source des données AIS</h2>
+    <p class="hint">Le mode test affiche notre bateau et six concurrents fictifs sur le PC et, s'il est branché, sur l'E1001. La liste MMSI réelle reste enregistrée.</p>
+    <button id="mode-button" type="button">Activer les données de test</button>
+    <p id="mode-status" class="status" role="status" aria-live="polite"></p>
+  </section>
   <section aria-labelledby="watch-title">
     <h2 id="watch-title">MMSI à surveiller</h2>
     <p class="hint">Seuls ces MMSI sont suivis sur l'afficheur. La liste est enregistrée pour les prochains démarrages.</p>
@@ -457,12 +463,39 @@ async function refresh() {
     const response=await fetch("/snapshot",{cache:"no-store"});
     if (!response.ok) throw new Error("HTTP "+response.status);
     data=await response.json();
+    if (typeof data.test_mode==="boolean") showMode(data.test_mode);
     selected=Math.max(0,data.targets.findIndex(t=>t.mmsi===selectedMmsi));
     selectedMmsi=target()?.mmsi; draw();
   } catch (error) {
     frame();text(400,225,"CONNEXION AU SIMULATEUR PERDUE",24,true,"center");
   }
 }
+const modePanel=document.getElementById("mode-panel"), modeButton=document.getElementById("mode-button"),
+  modeStatus=document.getElementById("mode-status");
+let testActive=false;
+function showMode(active) {
+  testActive=active;
+  modeButton.textContent=active?"Reprendre les données Actisense":"Activer les données de test";
+  modeStatus.textContent=active?"DÉMO AIS · données fictives visibles sur les deux écrans":"Source réelle · Actisense NGW-1";
+}
+async function loadMode() {
+  try {
+    const response=await fetch("/mode",{cache:"no-store"});
+    if (!response.ok) {modePanel.hidden=true;return;}
+    showMode((await response.json()).test);
+  } catch (_) {modePanel.hidden=true;}
+}
+modeButton.addEventListener("click",async()=>{
+  modeButton.disabled=true;
+  try {
+    const response=await fetch("/mode",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({test:!testActive})});
+    const result=await response.json();
+    if (!response.ok) throw new Error(result.error||"HTTP "+response.status);
+    showMode(result.test);await refresh();
+  } catch(error) {modeStatus.textContent="Changement impossible : "+error.message;}
+  finally {modeButton.disabled=false;}
+});
 const crewForm=document.getElementById("crew-form");
 const crewRows=document.getElementById("crew-rows");
 const crewStatus=document.getElementById("crew-status");
@@ -563,6 +596,6 @@ slotForm.addEventListener("submit",async e=>{
 });
 
 document.fonts.load("bold 16px Terminus").then(draw);
-draw(); loadCrew(); loadWatchlist(); refresh(); setInterval(refresh,1000); setInterval(draw,1000); setInterval(loadWatchlist,5000);
+draw(); loadMode(); loadCrew(); loadWatchlist(); refresh(); setInterval(refresh,1000); setInterval(draw,1000); setInterval(loadWatchlist,5000);
 </script>
 </html>
